@@ -1,0 +1,15 @@
+# Official dataset (local only)
+/datasets/
+IF4073-Tugas4-Dataset.zip
+IF4073-Tugas4-Dataset/
+
+# Python and local environments
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+/build/
+/dist/
+
+
