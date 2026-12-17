@@ -83,3 +83,10 @@ foreach ($task in 'rps','cards') {
     }
 }
 ```
+
+## Real-time YOLO recognition
+
+For each loaded YOLO model, [run_source](src/recognition/realtime.py)
+accepts camera index 0 or a video Path. Supply a new output Path to log
+frames and press S to save snapshots. A GUI with its own capture loop can
+use `annotate(frame, model.predict(frame))`.
