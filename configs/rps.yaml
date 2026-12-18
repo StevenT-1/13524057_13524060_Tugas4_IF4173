@@ -1,0 +1,9 @@
+model: yolo11n.pt
+epochs: 60
+patience: 15
+imgsz: 640
+batch: 16
+seed: 0
+deterministic: true
+fliplr: 0.5      # a mirrored hand is still a valid gesture
+degrees: 10
