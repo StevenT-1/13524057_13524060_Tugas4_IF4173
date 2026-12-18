@@ -1105,33 +1105,32 @@ dependencies = [
     { name = "ultralytics" },
 ]
 
-[package.optional-dependencies]
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
 evaluation = [
     { name = "matplotlib" },
     { name = "pycocotools" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "matplotlib" },
-    { name = "matplotlib", marker = "extra == 'evaluation'", specifier = "==3.11.2" },
     { name = "numpy" },
     { name = "opencv-python", specifier = ">=4.10" },
     { name = "pillow" },
-    { name = "pycocotools", marker = "extra == 'evaluation'", specifier = "==2.0.11" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "ultralytics", specifier = ">=8.3,<9" },
 ]
-provides-extras = ["evaluation"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
+evaluation = [
+    { name = "matplotlib", specifier = "==3.11.2" },
+    { name = "pycocotools", specifier = "==2.0.11" },
+]
 
 [[package]]
 name = "pillow"
