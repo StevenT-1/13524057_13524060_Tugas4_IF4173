@@ -26,10 +26,9 @@ evaluation = [
 dev = ["pytest"]
 
 [tool.uv]
-package = false
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/recognition"]
+packages = ["src/recognition", "src/gui", "src/yolo_od"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

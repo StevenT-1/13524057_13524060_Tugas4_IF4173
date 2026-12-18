@@ -1,78 +1,195 @@
 import tkinter as tk
+from dataclasses import dataclass, field
+from functools import lru_cache
+from time import perf_counter_ns
 from tkinter import filedialog, messagebox, ttk
 
-import cv2
+import cv2 as cv
+import numpy as np
 from PIL import Image, ImageTk
 
-from yolo_od.inference import draw, load_model, predict
+from recognition.common import RecognitionResult, Recognizer
+from recognition.dataset import read_image
 
-
-def run_yolo(task, image):
-    """Returns (output image, result text, time in ms)."""
-    load_model(task)  # loading is not part of the measured time
-    result = predict(task, image)
-    found = result["detections"]
-    text = ", ".join(f"{d['label']} ({d['confidence']:.2f})" for d in found)
-    return draw(image, found), text or "No detection", result["time_ms"]
-
-
-METHODS = {"YOLO": run_yolo}
 TASKS = {"Rock-paper-scissors": "rps", "Playing cards": "cards"}
+METHODS = ("Classical", "YOLO")
+PANEL_PX = 300
+COLUMNS = 3
+
+# Readable captions for the views the classical recognizers produce.
+VIEW_TITLES = {
+    "grayscale": "Grayscale",
+    "hog": "HOG visualization",
+    "paper": "Paper mask",
+    "outline": "Card outline",
+    "rectified": "Rectified card",
+}
+
+
+@dataclass
+class Analysis:
+    """What the window shows for one image."""
+
+    result: RecognitionResult
+    views: dict[str, np.ndarray] = field(default_factory=dict)
+    milliseconds: float = 0.0
+
+
+@lru_cache(maxsize=None)
+def load_recognizer(task: str, method: str) -> Recognizer:
+    """Load fitted artifacts once. Loading time is never part of the result."""
+    if method == "Classical":
+        from recognition.classical.cards import CardRecognizer
+        from recognition.classical.rps import RPSRecognizer
+
+        return RPSRecognizer() if task == "rps" else CardRecognizer()
+
+    from recognition.dataset import LABELS
+    from yolo_od.recognizer import YoloRecognizer
+
+    return YoloRecognizer(task, LABELS[task])
+
+
+_warmed: set[tuple[str, str]] = set()
+
+
+def analyze(task: str, method: str, image: np.ndarray) -> Analysis:
+    recognizer = load_recognizer(task, method)
+    if (task, method) not in _warmed:
+        recognizer.predict(image)  # Untimed warm-up, as in evaluate.py.
+        _warmed.add((task, method))
+
+    start = perf_counter_ns()
+    result = recognizer.predict(image)
+    milliseconds = (perf_counter_ns() - start) / 1_000_000
+
+    shown = recognizer.predict(image, include_intermediates=True)
+    return Analysis(result, shown.intermediates, milliseconds)
+
+
+def draw_detections(image: np.ndarray, result: RecognitionResult) -> np.ndarray:
+    out = image.copy()
+    scale = max(image.shape[:2]) / 640
+    thickness = max(2, round(2 * scale))
+    for prediction in result.predictions:
+        if prediction.bbox is None:
+            continue
+        x1, y1, x2, y2 = (round(v) for v in prediction.bbox)
+        text = prediction.label
+        if prediction.confidence is not None:
+            text += f" {prediction.confidence:.2f}"
+        cv.rectangle(out, (x1, y1), (x2, y2), (0, 160, 0), thickness)
+        cv.putText(
+            out,
+            text,
+            (x1, max(y1 - 6, 16)),
+            cv.FONT_HERSHEY_SIMPLEX,
+            0.6 * max(scale, 1),
+            (0, 160, 0),
+            thickness,
+        )
+    return out
+
+
+def summary(analysis: Analysis) -> str:
+    predictions = analysis.result.predictions
+    if not predictions:
+        text = "No recognition"
+    else:
+        top = predictions[0]  # Highest confidence first.
+        text = top.label
+        if top.confidence is not None:
+            text += f" ({top.confidence:.2f})"
+        if len(predictions) > 1:
+            text += f"  +{len(predictions) - 1} more boxes"
+    return f"Result: {text}      Time: {analysis.milliseconds:.1f} ms"
+
+
+def to_photo(image: np.ndarray) -> ImageTk.PhotoImage:
+    if image.ndim == 2:
+        rgb = cv.cvtColor(image, cv.COLOR_GRAY2RGB)
+    else:
+        rgb = cv.cvtColor(image, cv.COLOR_BGR2RGB)
+    picture = Image.fromarray(rgb)
+    picture.thumbnail((PANEL_PX, PANEL_PX))
+    return ImageTk.PhotoImage(picture)
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Object Recognition")
-        self.image = None
+        self.image: np.ndarray | None = None
+        self.photos: list[ImageTk.PhotoImage] = []  # Tk drops unreferenced images.
+
         bar = ttk.Frame(self, padding=8)
         bar.pack(fill="x")
         ttk.Button(bar, text="Open image", command=self.open_image).pack(side="left")
-        self.task = ttk.Combobox(bar, values=list(TASKS), state="readonly")
-        self.method = ttk.Combobox(bar, values=list(METHODS), state="readonly")
+        self.task = ttk.Combobox(bar, values=list(TASKS), state="readonly", width=20)
+        self.method = ttk.Combobox(bar, values=METHODS, state="readonly", width=10)
         for box in (self.task, self.method):
             box.current(0)
             box.pack(side="left", padx=4)
         ttk.Button(bar, text="Recognize", command=self.recognize).pack(side="left")
-        self.status = ttk.Label(self, padding=8)
-        self.status.pack(fill="x")
-        panels = ttk.Frame(self, padding=8)
-        panels.pack()
-        self.input_view = ttk.Label(panels)
-        self.output_view = ttk.Label(panels)
-        self.input_view.pack(side="left", padx=4)
-        self.output_view.pack(side="left", padx=4)
 
-    def show(self, widget, image):
-        picture = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
-        picture.thumbnail((480, 480))
-        widget.photo = ImageTk.PhotoImage(picture)
-        widget.configure(image=widget.photo)
+        self.status = ttk.Label(self, padding=(8, 0), font=("TkDefaultFont", 11, "bold"))
+        self.status.pack(fill="x")
+        self.panels = ttk.Frame(self, padding=8)
+        self.panels.pack()
+
+    def show_panels(self, views: dict[str, np.ndarray]):
+        for child in self.panels.winfo_children():
+            child.destroy()
+        self.photos.clear()
+        for index, (title, view) in enumerate(views.items()):
+            cell = ttk.Frame(self.panels, padding=4)
+            cell.grid(row=index // COLUMNS, column=index % COLUMNS)
+            photo = to_photo(view)
+            self.photos.append(photo)
+            ttk.Label(cell, text=title).pack()
+            ttk.Label(cell, image=photo).pack()
 
     def open_image(self):
-        path = filedialog.askopenfilename(filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp")])
+        path = filedialog.askopenfilename(
+            filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp *.webp")]
+        )
         if not path:
             return
-        self.image = cv2.imread(path)
-        if self.image is None:
-            messagebox.showerror("Error", "Cannot read this image.")
+        try:
+            self.image = read_image(path)
+        except ValueError as error:
+            messagebox.showerror("Error", str(error))
             return
-        self.show(self.input_view, self.image)
-        self.output_view.configure(image="")
         self.status.configure(text="")
+        self.show_panels({"Input": self.image})
 
     def recognize(self):
         if self.image is None:
             messagebox.showinfo("No image", "Open an image first.")
             return
+        method = self.method.get()
+        self.status.configure(text="Working...")
+        self.update_idletasks()
         try:
-            output, text, ms = METHODS[self.method.get()](TASKS[self.task.get()], self.image)
-        except Exception as error:
-            messagebox.showerror("Error", str(error))
+            analysis = analyze(TASKS[self.task.get()], method, self.image)
+        except Exception as error:  # Missing artifacts or bad input.
+            self.status.configure(text="")
+            messagebox.showerror("Error", f"{type(error).__name__}: {error}")
             return
-        self.show(self.output_view, output)
-        self.status.configure(text=f"Result: {text}    Time: {ms:.1f} ms")
+
+        views = {"Input": self.image}
+        if method == "YOLO":
+            views["Detections"] = draw_detections(self.image, analysis.result)
+        else:
+            for name, view in analysis.views.items():
+                views[VIEW_TITLES.get(name, name)] = view
+        self.show_panels(views)
+        self.status.configure(text=summary(analysis))
+
+
+def main():
+    App().mainloop()
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    main()

@@ -3,10 +3,11 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "IF4073-Tugas4-Dataset"
 DATASETS = {
-    "rps": ROOT / "data" / "rock-paper-scissors",
-    "cards": ROOT / "data" / "playing-cards",
+    "rps": DATA / "rock-paper-scissors",
+    "cards": DATA / "playing-cards",
 }
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
 
