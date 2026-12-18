@@ -1,92 +1,149 @@
-# IF4073 Assignment 4 · Gesture and playing-card recognition
+# IF4073 Assignment 4: Gesture and playing-card recognition
 
-This Python project compares classical recognition and YOLO for rock, paper,
-scissors and 52 whole playing cards. Classical inference and evaluation work
-now. The shared GUI and both YOLO models are still pending.
+This Python desktop application recognizes a rock-paper-scissors gesture or
+one of 52 playing cards in a single image. The same interface lets you compare
+classical image processing with fine-tuned YOLO11n models.
 
-## Run a classical prediction
+**Contributors**
+Benedict Darrel Setiawan (13524057) and Steven Tan (13524060)
 
-From the repository root, use Python 3.12 and uv. The lockfile supplies
-NumPy 2.5.5 and opencv-python 5.1.0.95. Replace the example filenames with
-your own images. No training or official dataset is needed for inference.
+## Install and run
 
-```powershell
+Use [uv](https://docs.astral.sh/uv/) and Python 3.12 with Tkinter on a desktop
+with a graphical display. Run these commands from the repository root.
+All four fitted models are included. You can use your own images without
+downloading the official dataset or training a model.
+
+The lockfile pins Ultralytics 8.4.244, PyTorch 2.15.0, OpenCV 5.1.0.95,
+NumPy 2.5.5, Pillow 13.0.0, PyYAML 6.0.5 and Matplotlib 3.11.2.
+
+```sh
 uv sync --locked
-uv run --locked python -m recognition.classical rps hand.jpg
-uv run --locked python -m recognition.classical cards card.png --output development/card
+uv run --locked python -m gui.app
 ```
 
-The command prints the label or `None` on recognition failure. Optional
-`--output` saves the input and available intermediate views in a new folder.
+1. Click **Open image** and choose a clear hand gesture or a fully visible, face-up card.
+2. Select **Rock-paper-scissors** or **Playing cards**, then **Classical** or **YOLO**.
+3. Click **Recognize** to see the prediction, processing time and image views.
+   Switch methods and click **Recognize** again to compare the same image.
 
-| Recognizer | Fitted file in `artifacts/` | Prediction |
+The GUI shows **No recognition** when the method returns no prediction.
+
+## Recognition methods
+
+| Task | Classical | YOLO |
 |---|---|---|
-| [RPSRecognizer](src/recognition/classical/rps.py) | `classical/rps.npz` | Bilinear HOG at three scales, equal-scale VLAD and ridge scores |
-| [CardRecognizer](src/recognition/classical/cards.py) | `classical/cards.npz` | Tolerant paper mask, hull and perspective correction, then nearest whole-card HOG mean |
+| Gestures | Combines multiscale HOG features using VLAD and classifies them with ridge regression. Shows grayscale and HOG views. | Detects the hand and labels it paper, rock or scissors. |
+| Playing cards | Finds and rectifies the card, then matches its HOG features to the nearest class prototype. Shows the mask, outline and rectified card. | Detects the whole card and predicts a single rank and suit label, such as `8H`. |
 
-## Integrate with the GUI and YOLO
+YOLO draws the detected boxes, labels and confidence scores. The highest
+confidence determines the image prediction. The [selected thresholds](configs/thresholds.json)
+use confidence 0.60 for gestures and 0.05 for cards, with IoU 0.70 for both.
 
-```python
-from recognition.classical.cards import CardRecognizer
-from recognition.classical.rps import RPSRecognizer
+## Official test results
 
-models = {"rps": RPSRecognizer(), "cards": CardRecognizer()}  # once at startup
-result = models[task].predict(image, include_intermediates=True)
+Each method processed all 69 gesture images and all 520 card images.
+Missing predictions count as errors. Macro F1 includes all target classes.
+The method links open the classification confusion matrices.
+
+| Task | Method | Correct | Missing | Accuracy | Macro F1 | Mean ms/image | mAP50 | mAP50-95 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Gestures | [Classical](results/rps/classical/confusion.svg) | 50/69 | 0 | 72.46% | 0.7231 | 13.78 | N/A | N/A |
+| Gestures | [YOLO](results/rps/yolo/confusion.svg) | 64/69 | 3 | 92.75% | 0.9481 | 64.32 | 0.9092 | 0.6021 |
+| Cards | [Classical](results/cards/classical/confusion.svg) | 520/520 | 0 | 100.00% | 1.0000 | 3.84 | N/A | N/A |
+| Cards | [YOLO](results/cards/yolo/confusion.svg) | 508/520 | 0 | 97.69% | 0.9725 | 98.04 | 0.9905 | 0.9199 |
+
+Times cover one complete CPU prediction per image after warm-up on an AMD
+Ryzen 7 7840HS. They exclude loading, drawing and scoring. Ultralytics
+evaluates detection AP separately using all standard postprocessed detections.
+
+To rebuild the matrices and [validation curves](results/training.svg) from
+the saved results and training logs alone, run the following command.
+
+```sh
+uv run --locked python -m recognition.figures
 ```
 
-Use one GUI with image, task and method selection. Show the input, classical
-intermediates, label or failure, and elapsed prediction time. Pass only BGR
-uint8 pixels to [predict](src/recognition/common.py). Return an empty prediction
-list for a miss and propagate errors. YOLO should return all postprocessed
-boxes in original pixel coordinates (xyxy), sorted by descending confidence,
-using exact dataset labels. The first detection supplies `result.label`.
+## Reproduce experiments with the official dataset
 
-Connect both YOLO loaders in [load_model](src/recognition/evaluate.py).
-Provide the checkpoint, settings, device and
-accelerator synchronization when needed. Reuse the weights for a separate
-`Model.detector` with standard validation settings for AP50 and AP50–95.
+Extract the course-provided `IF4073-Tugas4-Dataset.zip` at the repository root.
+Keep the original splits and annotations. Each task directory should contain
+`data.yaml`, `train/`, `valid/` and `test/`.
 
-## Reproduce validation
-
-Place the unmodified official folders `rock-paper-scissors/` and
-`playing-cards/` under `IF4073-Tugas4-Dataset/` at the repository root.
-
-```powershell
-$env:OPENBLAS_NUM_THREADS='1'
-uv run --locked python -m recognition.evaluate rps classical --output development/validation/rps
-uv run --locked python -m recognition.evaluate cards classical --output development/validation/cards
+```text
+IF4073-Tugas4-Dataset/
+  rock-paper-scissors/
+  playing-cards/
 ```
 
-[Evaluation](src/recognition/evaluate.py) defaults to validation and saves
-per-image predictions and a summary under
-`development/evidence/<split>/<task>/<method>/`. Choose a fresh directory
-with `--output` for repeat runs. Only use `--split test` for final paired
-evaluation after integration. For independent testing, keep the original
-images and clips in `additional/` for submission. Use `--additional additional/rps`
-or `--additional additional/cards` with one subfolder per exact class name.
+### Matched examples
 
-[Training](src/recognition/classical/train.py) uses only the official training
-split. See `uv run --locked python -m recognition.classical.train --help` for
-the separate reproduction command. It requires a fresh .npz destination.
+Use the official images, saved YOLO detections and fitted classical models to
+generate selected comparisons in `results/<task>/samples/`. Only the selected
+classical stages are recomputed.
 
-## Final comparison (pending YOLO)
+```sh
+uv run --locked python -m recognition.figures --samples
+```
 
-First verify YOLO on validation. After freezing both methods, run on the
-same device with the same thread settings. Keep the saved CSV and JSON files
-for the report.
+### Evaluation
+
+Use the shipped models for the published comparison. Validation is the default.
+For example, run `uv run --locked python -m recognition.evaluate rps classical --output runs/check-rps`
+with a fresh output directory.
+
+The following PowerShell commands run the official test evaluation sequentially.
+**The `--replace` flag overwrites the saved numerical results.** Use a separate
+copy to preserve the published measurements.
 
 ```powershell
-$env:OPENBLAS_NUM_THREADS='1'
-foreach ($task in 'rps','cards') {
-    foreach ($method in 'classical','yolo') {
-        uv run --locked --group evaluation python -m recognition.evaluate $task $method --split test
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+$env:MKL_NUM_THREADS = '1'
+foreach ($task in 'rps', 'cards') {
+    foreach ($method in 'classical', 'yolo') {
+        uv run --locked python -m recognition.evaluate $task $method --split test --replace
+        if ($LASTEXITCODE) { throw "Evaluation failed for $task $method" }
     }
 }
 ```
 
-## Real-time YOLO recognition
+Each run writes `classification.json` and `predictions.csv` under
+`results/<task>/<method>/`. YOLO also writes `detection.json`.
+Rerun the figure commands to update the plots.
 
-For each loaded YOLO model, [run_source](src/recognition/realtime.py)
-accepts camera index 0 or a video Path. Supply a new output Path to log
-frames and press S to save snapshots. A GUI with its own capture loop can
-use `annotate(frame, model.predict(frame))`.
+### Training
+
+Classical training requires new output files. These commands keep the shipped
+models intact.
+
+```sh
+uv run --locked python -m recognition.classical.train rps runs/rps/classical.npz
+uv run --locked python -m recognition.classical.train cards runs/cards/classical.npz
+```
+
+Run YOLO training in a separate copy. It starts from COCO-pretrained
+`yolo11n.pt`, which may require a download, and replaces the fitted weights
+and training logs. The last command selects thresholds on validation data
+and replaces `configs/thresholds.json`.
+
+```sh
+uv run --locked python -m recognition.yolo.train rps
+uv run --locked python -m recognition.yolo.train cards
+uv run --locked python -m recognition.yolo.select_thresholds
+```
+
+The gesture run recorded 60 epochs. The card configuration allows 80 epochs,
+but the supplied card log contains 10. Use the included checkpoints to
+reproduce inference with the exact submitted weights.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| [src/gui/](src/gui/) | Tkinter application |
+| [src/recognition/](src/recognition/) | Classical and YOLO methods, training, evaluation and figures |
+| [models/](models/) | Per-task `classical.npz`, `best.pt` and YOLO training records |
+| [configs/](configs/) | YOLO training settings and inference thresholds |
+| [results/](results/) | Official metrics, predictions, matrices and training curves |
+| [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock) | Python requirements and locked dependency versions |

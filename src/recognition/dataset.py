@@ -2,15 +2,21 @@
 
 import csv
 from collections import Counter
-from pathlib import Path
 
 import cv2 as cv
+import yaml
 
-from recognition.classical import cards, rps
+from recognition import PROJECT_ROOT
 
-ROOT = Path("IF4073-Tugas4-Dataset")
-ROOTS = {"rps": ROOT / "rock-paper-scissors", "cards": ROOT / "playing-cards"}
-LABELS = {"rps": rps.LABELS, "cards": cards.LABELS}
+DATA = PROJECT_ROOT / "IF4073-Tugas4-Dataset"
+ROOTS = {"rps": DATA / "rock-paper-scissors", "cards": DATA / "playing-cards"}
+
+# Official IDs follow alphabetical order, including 10 before 2.
+RANKS = "10 2 3 4 5 6 7 8 9 A J K Q".split()
+LABELS = {
+    "rps": ("paper", "rock", "scissors"),
+    "cards": tuple(rank + suit for rank in RANKS for suit in "CDHS"),
+}
 PER_CLASS = {
     "rps": {"train": 161, "valid": 46, "test": 23},
     "cards": {"train": 70, "valid": 20, "test": 10},
@@ -42,20 +48,21 @@ def load_annotations(directory, labels, per_class):
     return rows
 
 
-def official_samples(task, split):
-    labels = LABELS[task]
-    root = ROOTS[task]
-
-    # Both official files use a YAML list with one class per line.
-    yaml = (root / "data.yaml").read_text(encoding="utf-8")
-    _, _, names = yaml.partition("names:")
-    class_order = tuple(
-        line[2:] for line in names.splitlines() if line.startswith("- ")
-    )
-    if class_order != labels:
+def class_names(task):
+    """Check the dataset's class IDs against the fitted models' label order."""
+    raw = yaml.safe_load((ROOTS[task] / "data.yaml").read_text(encoding="utf-8"))["names"]
+    if isinstance(raw, dict):
+        if set(raw) != set(range(len(raw))):
+            raise ValueError(f"Unexpected {task} class IDs")
+        raw = [raw[i] for i in range(len(raw))]
+    if tuple(raw) != LABELS[task]:
         raise ValueError(f"Unexpected {task} class order")
+    return raw
 
-    directory = root / split
+
+def official_samples(task, split):
+    labels = class_names(task)
+    directory = ROOTS[task] / split
     rows = load_annotations(directory, labels, PER_CLASS[task][split])
     return directory / "images", rows
 

@@ -1,205 +1,68 @@
-"""Evaluate one frozen recognizer on validation, explicit final test or own images."""
+"""Classify one split on CPU and evaluate YOLO boxes separately."""
 
 import argparse
 import csv
-import hashlib
 import json
 import os
 import platform
-from collections.abc import Callable
-from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 from time import perf_counter_ns
 
 import cv2 as cv
 import numpy as np
+import torch
+from ultralytics.utils.torch_utils import get_cpu_info
 
+from recognition import PROJECT_ROOT, results_dir
 from recognition.classical import cards, rps
-from recognition.common import Recognizer
 from recognition.dataset import LABELS, additional_samples, official_samples, read_image
-from recognition.metrics import classification, detection_metrics
-
-
-@dataclass
-class Model:
-    """One loaded recognizer and the settings needed to reproduce its run."""
-
-    recognizer: Recognizer
-    artifact: Path
-    settings: dict
-    device: str = "cpu"
-    synchronize: Callable[[], None] | None = None
-    # A view of the same weights with standard detection validation settings.
-    detector: Recognizer | None = None
+from recognition.metrics import classification
+from recognition.yolo.evaluate_det import evaluate_detection
+from recognition.yolo.recognizer import YoloRecognizer
 
 
 def load_model(task, method):
     if method == "yolo":
-        raise RuntimeError(f"{task} YOLO loader is not connected.")
+        return YoloRecognizer(task, LABELS[task], device="cpu")
     if task == "rps":
-        return Model(
-            rps.RPSRecognizer(rps.MODEL),
-            rps.MODEL,
-            {"pooling": "equal_scales", "spatial": "bilinear"},
-        )
-    return Model(cards.CardRecognizer(cards.MODEL), cards.MODEL, {"mask": "tolerant"})
+        return rps.RPSRecognizer(rps.MODEL)
+    return cards.CardRecognizer(cards.MODEL)
 
 
-def evaluate(task, method, split, output, additional=None):
-    if output.exists():
-        raise FileExistsError(f"{output} already exists. Choose a fresh --output")
-
-    model = load_model(task, method)
-    if model.device != "cpu" and model.synchronize is None:
-        raise ValueError("Provide a device synchronization callback for timing")
-
-    if split == "additional":
-        directory = additional
-        rows = additional_samples(task, directory)
-    else:
-        directory, rows = official_samples(task, split)
-
-    labels = LABELS[task]
-    summary = run_metadata(model, directory)
-    summary.update(task=task, method=method, split=split, labels=labels)
-
-    measure_ap = method == "yolo" and split != "additional"
-    if measure_ap:
-        if model.detector is None:
-            raise ValueError("Missing standard YOLO validation predictor")
-        summary["versions"]["pycocotools"] = version("pycocotools")
-
-    predictions, records = predict_split(model, method, labels, directory, rows)
-    _, scores = summarize(predictions, labels)
-    summary.update(scores)
-
-    if measure_ap:
-        collect_detections(
-            model.detector, directory, rows, predictions, records, labels
-        )
-        summary.update(detection_metrics(records, labels))
-
-    save_run(output, predictions, records, summary)
-    print(
-        f"{output}  {scores['correct']}/{len(rows)}  macro F1 {scores['macro_f1']:.4f}"
-        f"  mean {scores['mean_ms']:.2f} ms"
-    )
-
-
-def predict_split(model, method, labels, directory, rows):
-    """Time one classification per image, including misses in the saved rows."""
+def predict_split(model, directory, rows):
+    """One warm-up, then one complete prediction per decoded image."""
     predictions = []
-    records = {}
-
     for index, row in enumerate(rows):
         name = row["filename"]
         image = read_image(directory / name)
-        digest = hashlib.sha256(image).hexdigest()
         if index == 0:
-            model.recognizer.predict(image)  # Untimed warm-up.
+            model.predict(image)
+            # Ultralytics selects its CPU thread count during predictor setup.
+            torch.set_num_threads(1)
+            cv.setNumThreads(1)
 
-        result, elapsed_ms = timed_prediction(model, image)
-        if method == "yolo":
-            boxes = detections(result, labels)
-            records[name] = {"inference": boxes}
-            label = boxes[0]["label"] if boxes else None
-        else:
-            label = result.label
-            if len(result.predictions) > 1 or (
-                label is not None and label not in labels
-            ):
-                raise ValueError(f"Invalid classical prediction for {name}")
+        start = perf_counter_ns()
+        result = model.predict(image)
+        elapsed_ms = (perf_counter_ns() - start) / 1_000_000
 
+        # The shared contract orders detections by descending confidence.
         truth = row["class_name"]
+        label = result.label
         if label is None:
             outcome = "missing"
-        elif label == truth:
-            outcome = "correct"
         else:
-            outcome = "wrong"
-
-        prediction = {
-            "filename": name,
-            "truth": truth,
-            "prediction": label or "",
-            "outcome": outcome,
-            "ms": elapsed_ms,
-            "image_sha256": digest,
-        }
-        predictions.append(prediction)
-
-    return predictions, records
-
-
-def timed_prediction(model, image):
-    """Wait for queued device work on both sides of the measured call."""
-    if model.synchronize:
-        model.synchronize()
-    start = perf_counter_ns()
-    result = model.recognizer.predict(image)
-    if model.synchronize:
-        model.synchronize()
-    elapsed_ms = (perf_counter_ns() - start) / 1_000_000
-    return result, elapsed_ms
-
-
-def collect_detections(detector, directory, rows, predictions, records, labels):
-    """Add every standard detection to the corresponding untimed AP record."""
-    for row, saved in zip(rows, predictions, strict=True):
-        name = row["filename"]
-        image = read_image(directory / name)
-        if hashlib.sha256(image).hexdigest() != saved["image_sha256"]:
-            raise ValueError(f"Image changed between passes: {name}")
-
-        result = detector.predict(image)
-        record = records[name]
-        record["truth"] = row["class_name"]
-        record["truth_xywh"] = truth_box(row, image)
-        record["evaluation"] = detections(result, labels)
-
-
-def detections(result, labels):
-    """Validate YOLO output and put the highest-confidence box first."""
-    boxes = []
-    for prediction in result.predictions:
-        confidence = prediction.confidence
-        if (
-            prediction.label not in labels
-            or confidence is None
-            or not 0 <= confidence <= 1
-        ):
-            raise ValueError(f"Invalid YOLO prediction {prediction}")
-
-        box = prediction.bbox
-        if box is None or not np.isfinite(box).all():
-            raise ValueError(f"Invalid YOLO box {box}")
-        x1, y1, x2, y2 = box
-        if x2 <= x1 or y2 <= y1:
-            raise ValueError(f"Empty YOLO box {box}")
-
-        boxes.append(
-            {
-                "label": prediction.label,
-                "confidence": float(confidence),
-                "bbox": [float(value) for value in box],
-            }
-        )
-
-    return sorted(boxes, key=lambda box: box["confidence"], reverse=True)
-
-
-def truth_box(row, image):
-    """Convert normalized center coordinates to COCO pixel coordinates."""
-    height, width = image.shape[:2]
-    if int(row["image_width"]) != width or int(row["image_height"]) != height:
-        raise ValueError(f"Annotation size mismatch for {row['filename']}")
-
-    box_width = width * float(row["width_norm"])
-    box_height = height * float(row["height_norm"])
-    left = width * float(row["x_center"]) - box_width / 2
-    top = height * float(row["y_center"]) - box_height / 2
-    return [left, top, box_width, box_height]
+            outcome = "correct" if label == truth else "wrong"
+        boxes = [
+            {"label": p.label, "confidence": p.confidence, "bbox": p.bbox}
+            for p in result.predictions if p.bbox is not None
+        ]
+        predictions.append({
+            "filename": name, "truth": truth, "prediction": label or "",
+            "outcome": outcome, "ms": elapsed_ms,
+            "detections": json.dumps(boxes, allow_nan=False),
+        })
+    return predictions
 
 
 def summarize(predictions, labels):
@@ -219,42 +82,64 @@ def summarize(predictions, labels):
     }
 
 
-def run_metadata(model, directory):
-    return {
+def evaluate(task, method, split, output, additional=None, *, replace=False):
+    if split != "test" and output.resolve().is_relative_to((PROJECT_ROOT / "results").resolve()):
+        raise ValueError("Keep validation and additional results outside results/")
+    if replace and (split != "test" or output != results_dir(task, method)):
+        raise ValueError("Replacement is limited to canonical test results")
+    if output.exists() and not replace:
+        raise FileExistsError(f"{output} already exists. Choose a fresh --output")
+
+    if split == "additional":
+        directory, rows = additional, additional_samples(task, additional)
+    else:
+        directory, rows = official_samples(task, split)
+
+    recognizer = load_model(task, method)
+    predictions = predict_split(recognizer, directory, rows)
+    _, scores = summarize(predictions, LABELS[task])
+    summary = {
+        "task": task, "method": method, "split": split, "labels": LABELS[task],
         "directory": Path(os.path.relpath(directory)).as_posix(),
-        "artifact": Path(os.path.relpath(model.artifact)).as_posix(),
-        "artifact_sha256": hashlib.sha256(model.artifact.read_bytes()).hexdigest(),
-        "settings": model.settings,
-        "device": model.device,
-        "hardware": {
-            "cpu": platform.processor(),
-            "logical_cpus": os.cpu_count(),
-            "os": platform.platform(),
+        "device": "cpu", "hardware": get_cpu_info(),
+        "timing": {
+            "scope": "predict(BGR), batch 1, one first-image warm-up",
+            "opencv_threads": cv.getNumThreads(),
+            "torch_threads": torch.get_num_threads(),
+            "openblas_threads": os.getenv("OPENBLAS_NUM_THREADS"),
+            "mkl_threads": os.getenv("MKL_NUM_THREADS"),
+            "omp_threads": os.getenv("OMP_NUM_THREADS"),
         },
         "versions": {
-            "python": platform.python_version(),
-            "numpy": np.__version__,
-            "opencv": cv.__version__,
+            "python": platform.python_version(), "opencv": cv.__version__,
+            "numpy": np.__version__, "torch": torch.__version__,
+            "ultralytics": version("ultralytics"),
         },
-        "timing": {
-            "scope": "perf_counter_ns around predict(BGR), batch 1, one first-image warmup",
-            "synchronized": bool(model.synchronize),
-            "opencv_threads": cv.getNumThreads(),
-            "openblas_threads": os.getenv("OPENBLAS_NUM_THREADS"),
-        },
+        **scores,
     }
+    detection = None
+    if method == "yolo":
+        summary["settings"] = {
+            "conf": recognizer.conf,
+            "iou": recognizer.iou,
+            "max_det": recognizer.max_det,
+        }
+        if split != "additional":
+            detection = evaluate_detection(recognizer.model, task, split)
 
-
-def save_run(output, predictions, records, summary):
-    output.mkdir(parents=True)
+    # Finish both evaluations before touching an existing official run.
+    output.mkdir(parents=True, exist_ok=replace)
     with (output / "predictions.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=predictions[0].keys())
         writer.writeheader()
         writer.writerows(predictions)
-
-    if records:
-        save_json(output / "detections.json", records)
-    save_json(output / "summary.json", summary)
+    save_json(output / "classification.json", summary)
+    if detection is not None:
+        save_json(output / "detection.json", detection)
+    print(
+        f"{output}  {scores['correct']}/{len(rows)}  macro F1 {scores['macro_f1']:.4f}"
+        f"  mean {scores['mean_ms']:.2f} ms"
+    )
 
 
 def save_json(path, data):
@@ -273,14 +158,18 @@ def main(argv=None):
         "--additional", type=Path, help="folder with one subfolder per class"
     )
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--replace", action="store_true", help="replace canonical test numbers")
     args = parser.parse_args(argv)
     split = "additional" if args.additional else args.split
-    output = (
-        args.output or Path("development/evidence") / split / args.task / args.method
-    )
+    output = args.output
+    if output is None:
+        if split == "test":
+            output = results_dir(args.task, args.method)
+        else:
+            output = Path("development/evidence") / split / args.task / args.method
     cv.setNumThreads(1)
     try:
-        evaluate(args.task, args.method, split, output, args.additional)
+        evaluate(args.task, args.method, split, output, args.additional, replace=args.replace)
     except (OSError, ValueError, RuntimeError, ImportError) as error:
         parser.exit(1, f"{error}\n")
 

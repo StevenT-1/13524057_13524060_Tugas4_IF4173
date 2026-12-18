@@ -1,0 +1,15 @@
+{
+  "task": "cards",
+  "split": "test",
+  "settings": {
+    "split": "test",
+    "device": "cpu",
+    "imgsz": 640,
+    "batch": 16,
+    "conf": 0.001,
+    "iou": 0.7,
+    "max_det": 300
+  },
+  "map50": 0.9904522164960766,
+  "map50_95": 0.919910731645281
+}
