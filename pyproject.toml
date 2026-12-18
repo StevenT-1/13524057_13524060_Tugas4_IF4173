@@ -7,9 +7,20 @@ name = "pcd"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "ultralytics>=8.3,<9",
+    "opencv-python>=4.10",
     "numpy",
-    "opencv-python",
+    "pillow",
+    "pyyaml",
+    "matplotlib",
+    "torch",
 ]
 
 [dependency-groups]
 dev = ["pytest"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/recognition", "src/gui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,11 @@
+model: yolo11n.pt
+epochs: 80
+patience: 15
+imgsz: 640
+batch: 16
+seed: 0
+deterministic: true
+fliplr: 0.0      # mirrored ranks and suits do not exist on real cards
+flipud: 0.0
+degrees: 10
+hsv_h: 0.0       # keep red and black suits distinct
