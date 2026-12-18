@@ -16,8 +16,20 @@ dependencies = [
     "matplotlib",
 ]
 
+[project.optional-dependencies]
+evaluation = [
+    "matplotlib==3.11.2",
+    "pycocotools==2.0.11",
+]
+
 [dependency-groups]
 dev = ["pytest"]
 
 [tool.uv]
 package = false
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/recognition"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
