@@ -9,7 +9,8 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from recognition.common import RecognitionResult, Recognizer
-from recognition.dataset import LABELS, read_image
+from recognition.dataset import read_image
+from recognition.realtime import load_yolo, run_source
 
 TASKS = {"Rock-paper-scissors": "rps", "Playing cards": "cards"}
 METHODS = ("Classical", "YOLO")
@@ -44,6 +45,7 @@ def load_recognizer(task: str, method: str) -> Recognizer:
 
         return RPSRecognizer() if task == "rps" else CardRecognizer()
 
+    from recognition.dataset import LABELS
     from recognition.yolo.recognizer import YoloRecognizer
 
     return YoloRecognizer(task, LABELS[task])
@@ -130,6 +132,7 @@ class App(tk.Tk):
             box.current(0)
             box.pack(side="left", padx=4)
         ttk.Button(bar, text="Recognize", command=self.recognize).pack(side="left")
+        ttk.Button(bar, text="Live camera (YOLO)", command=self.live).pack(side="left", padx=(12, 0))
 
         self.status = ttk.Label(self, padding=(8, 0), font=("TkDefaultFont", 11, "bold"))
         self.status.pack(fill="x")
@@ -184,6 +187,20 @@ class App(tk.Tk):
                 views[VIEW_TITLES.get(name, name)] = view
         self.show_panels(views)
         self.status.configure(text=summary(analysis))
+
+    def live(self):
+        """Open the camera with the selected problem's YOLO model (blocks until Q/Esc)."""
+        task = TASKS[self.task.get()]
+        self.status.configure(text="Loading YOLO and opening the camera...")
+        self.update_idletasks()
+        try:
+            recognizer = load_yolo(task)
+            self.status.configure(text="Live camera: press Q or Esc in the video window to return")
+            self.update_idletasks()
+            run_source(recognizer, 0)
+        except Exception as error:  # No camera, missing weights, ...
+            messagebox.showerror("Error", f"{type(error).__name__}: {error}")
+        self.status.configure(text="")
 
 
 def main():
