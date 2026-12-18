@@ -12,19 +12,15 @@ dependencies = [
     "numpy",
     "pillow",
     "pyyaml",
-    "scikit-learn",
     "matplotlib",
+    "torch",
 ]
 
 [dependency-groups]
 dev = ["pytest"]
-evaluation = [
-    "matplotlib==3.11.2",
-    "pycocotools==2.0.11",
-]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/recognition", "src/gui", "src/yolo_od"]
+packages = ["src/recognition", "src/gui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

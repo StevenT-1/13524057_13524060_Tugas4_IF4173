@@ -1,1 +1,1 @@
-"""Reserved for YOLO recognition of gestures and playing cards."""
+"""YOLO recognition, training and detection evaluation."""
