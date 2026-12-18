@@ -1,20 +1,5 @@
 # Official dataset (local only)
-/data/
-runs/
-IF4073-Tugas4-Dataset.zip
 IF4073-Tugas4-Dataset/
-
-# Local research, report outputs and working instructions
-/tests/
-/development/
-/datasets/
-/report/
-/results/*/samples/
-/README.zip
-/AGENTS.md
-/coding_guidelines.md
-/experimentation_guidelines.md
-/docs/assignment.pdf
 
 # Python and local environments
 .venv/
