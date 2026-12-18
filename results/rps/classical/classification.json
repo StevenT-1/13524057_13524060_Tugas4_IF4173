@@ -1,0 +1,40 @@
+{
+  "task": "rps",
+  "method": "classical",
+  "split": "test",
+  "labels": [
+    "paper",
+    "rock",
+    "scissors"
+  ],
+  "directory": "IF4073-Tugas4-Dataset/rock-paper-scissors/test/images",
+  "device": "cpu",
+  "hardware": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "timing": {
+    "scope": "predict(BGR), batch 1, one first-image warm-up",
+    "opencv_threads": 1,
+    "torch_threads": 1,
+    "openblas_threads": "1",
+    "mkl_threads": "1",
+    "omp_threads": "1"
+  },
+  "versions": {
+    "python": "3.12.10",
+    "opencv": "5.1.0",
+    "numpy": "2.5.5",
+    "torch": "2.15.0+cpu",
+    "ultralytics": "8.4.244"
+  },
+  "images": 69,
+  "correct": 50,
+  "missing": 0,
+  "accuracy": 0.7246376811594203,
+  "macro_f1": 0.7231040564373897,
+  "mean_ms": 13.780004347826084,
+  "median_ms": 7.8907,
+  "f1": {
+    "paper": 0.7142857142857143,
+    "rock": 0.7407407407407407,
+    "scissors": 0.7142857142857143
+  }
+}

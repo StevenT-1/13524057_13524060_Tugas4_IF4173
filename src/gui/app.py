@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from recognition.common import RecognitionResult, Recognizer
-from recognition.dataset import read_image
+from recognition.dataset import LABELS, read_image
 
 TASKS = {"Rock-paper-scissors": "rps", "Playing cards": "cards"}
 METHODS = ("Classical", "YOLO")
@@ -44,8 +44,7 @@ def load_recognizer(task: str, method: str) -> Recognizer:
 
         return RPSRecognizer() if task == "rps" else CardRecognizer()
 
-    from recognition.dataset import LABELS
-    from yolo_od.recognizer import YoloRecognizer
+    from recognition.yolo.recognizer import YoloRecognizer
 
     return YoloRecognizer(task, LABELS[task])
 

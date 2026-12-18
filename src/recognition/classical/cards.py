@@ -5,13 +5,12 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
-from recognition.classical import validate_bgr_image
-from recognition.common import Prediction, RecognitionResult
+from recognition import PROJECT_ROOT
+from recognition.common import Prediction, RecognitionResult, validate_bgr_image
+from recognition.dataset import LABELS as TASK_LABELS
 
-MODEL = Path(__file__).resolve().parents[3] / "artifacts" / "classical" / "cards.npz"
-# The official IDs follow alphabetical order, including 10 before 2.
-RANKS = "10 2 3 4 5 6 7 8 9 A J K Q".split()
-LABELS = tuple(rank + suit for rank in RANKS for suit in "CDHS")
+MODEL = PROJECT_ROOT / "models" / "cards" / "classical.npz"
+LABELS = TASK_LABELS["cards"]
 
 MIN_BRIGHTNESS = 100
 MAX_SATURATION = 40
@@ -130,7 +129,7 @@ def rectify(image, corners):
 
 
 def card_descriptor(card):
-    """Sum two flat descriptors ordered by cell row, column and bin (18 × 12 × 9)."""
+    """Sum two flat descriptors ordered by cell row, column and bin (18 Ã— 12 Ã— 9)."""
     resized = cv.resize(card, (HOG_WIDTH_PX, HOG_HEIGHT_PX))
     gray = cv.cvtColor(resized, cv.COLOR_BGR2GRAY)
 

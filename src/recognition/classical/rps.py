@@ -7,11 +7,12 @@ import cv2 as cv
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from recognition.classical import validate_bgr_image
-from recognition.common import Prediction, RecognitionResult
+from recognition import PROJECT_ROOT
+from recognition.common import Prediction, RecognitionResult, validate_bgr_image
+from recognition.dataset import LABELS as TASK_LABELS
 
-LABELS = ("paper", "rock", "scissors")
-MODEL = Path(__file__).resolve().parents[3] / "artifacts" / "classical" / "rps.npz"
+MODEL = PROJECT_ROOT / "models" / "rps" / "classical.npz"
+LABELS = TASK_LABELS["rps"]
 
 SCALE_SIZES_PX = (96, 160, 224)
 DISPLAY_SIZE_PX = 160
@@ -182,7 +183,7 @@ def vlad(
     patches: np.ndarray, centers: np.ndarray, patch_weights: np.ndarray
 ) -> np.ndarray:
     """Sum local descriptor residuals by nearest training center."""
-    # ||p - c||Â² = ||p||Â² + ||c||Â² - 2 pÂ·c. The first term is the same
+    # ||p - c||Ã‚Â² = ||p||Ã‚Â² + ||c||Ã‚Â² - 2 pÃ‚Â·c. The first term is the same
     # for every center, so omitting it preserves the nearest center.
     center_norms_squared = (centers**2).sum(axis=1)
     twice_dot_products = (2 * patches) @ centers.T
