@@ -1,0 +1,10 @@
+{
+  "accuracy": 0.9769230769230769,
+  "macro_f1": 0.9725138745102448,
+  "no_detection": 0,
+  "images": 520,
+  "thresholds": {
+    "conf": 0.05,
+    "iou": 0.7
+  }
+}
