@@ -1,0 +1,28 @@
+{
+  "task": "rps",
+  "checkpoint": "models/rps/best.pt",
+  "conf": 0.5,
+  "iou": 0.7,
+  "device": "cpu",
+  "imgsz": [
+    640,
+    640
+  ],
+  "max_det": 300,
+  "source_type": "camera",
+  "source": "0",
+  "width": 640,
+  "height": 480,
+  "source_fps": 30.0,
+  "every": 30,
+  "max_frames": null,
+  "display": true,
+  "export_video": false,
+  "versions": {
+    "python": "3.12.16",
+    "opencv": "5.1.0",
+    "numpy": "2.5.5",
+    "torch": "2.15.0",
+    "ultralytics": "8.4.244"
+  }
+}

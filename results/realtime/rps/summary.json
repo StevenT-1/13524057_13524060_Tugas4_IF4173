@@ -1,0 +1,13 @@
+{
+  "source": "0",
+  "frames": 554,
+  "frames_with_detection": 238,
+  "status": "stopped",
+  "export_error": null,
+  "elapsed_s": 25.92384950000269,
+  "detection_coverage": 0.4296028880866426,
+  "mean_ms": 30.5150676897869,
+  "median_ms": 30.347900003107497,
+  "max_ms": 50.916699998197146,
+  "fps": 21.370282989798355
+}
