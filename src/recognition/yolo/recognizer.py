@@ -30,6 +30,7 @@ def load_weights(task):
 class YoloRecognizer:
     def __init__(self, task, labels=None, *, conf=None, iou=None, max_det=300, device=None):
         saved = thresholds(task) if conf is None or iou is None else {}
+        self.task = task
         self.device = device
         self.conf = saved["conf"] if conf is None else conf
         self.iou = saved["iou"] if iou is None else iou

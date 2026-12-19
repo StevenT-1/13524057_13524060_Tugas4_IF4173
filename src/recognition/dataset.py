@@ -65,34 +65,3 @@ def official_samples(task, split):
     directory = ROOTS[task] / split
     rows = load_annotations(directory, labels, PER_CLASS[task][split])
     return directory / "images", rows
-
-
-def additional_samples(task, directory):
-    """Read one folder per class. Links must also stay outside the official data."""
-    official = ROOTS[task].parent.resolve()
-
-    def check_location(path):
-        if path.resolve().is_relative_to(official):
-            raise ValueError(
-                f"Keep additional images outside the official dataset: {path}"
-            )
-
-    check_location(directory)
-    rows = []
-    for folder in sorted(directory.iterdir()):
-        check_location(folder)
-        if not folder.is_dir():
-            continue
-        if folder.name not in LABELS[task]:
-            raise ValueError(f"Unknown class directory {folder}")
-
-        for path in sorted(folder.iterdir()):
-            if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".bmp", ".webp"}:
-                continue
-            check_location(path)
-            name = path.relative_to(directory).as_posix()
-            rows.append({"filename": name, "class_name": folder.name})
-
-    if not rows:
-        raise ValueError("Expected additional images under <directory>/<class>/")
-    return rows

@@ -1,6 +1,7 @@
 import tkinter as tk
 from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
 from time import perf_counter_ns
 from tkinter import filedialog, messagebox, ttk
 
@@ -10,7 +11,7 @@ from PIL import Image, ImageTk
 
 from recognition.common import RecognitionResult, Recognizer
 from recognition.dataset import read_image
-from recognition.realtime import load_yolo, run_source
+from recognition.realtime import results_path, load_yolo, run_source
 
 TASKS = {"Rock-paper-scissors": "rps", "Playing cards": "cards"}
 METHODS = ("Classical", "YOLO")
@@ -125,16 +126,28 @@ class App(tk.Tk):
 
         bar = ttk.Frame(self, padding=8)
         bar.pack(fill="x")
-        ttk.Button(bar, text="Open image", command=self.open_image).pack(side="left")
+        ttk.Label(bar, text="Task").pack(side="left")
         self.task = ttk.Combobox(bar, values=list(TASKS), state="readonly", width=20)
-        self.method = ttk.Combobox(bar, values=METHODS, state="readonly", width=10)
-        for box in (self.task, self.method):
-            box.current(0)
-            box.pack(side="left", padx=4)
-        ttk.Button(bar, text="Recognize", command=self.recognize).pack(side="left")
-        ttk.Button(bar, text="Live camera (YOLO)", command=self.live).pack(side="left", padx=(12, 0))
+        self.task.current(0)
+        self.task.pack(side="left", padx=(4, 8))
 
-        self.status = ttk.Label(self, padding=(8, 0), font=("TkDefaultFont", 11, "bold"))
+        static_image = ttk.LabelFrame(bar, text="Static image", padding=4)
+        static_image.pack(side="left", padx=(0, 8))
+        ttk.Button(static_image, text="Open image", command=self.open_image).pack(side="left")
+        self.method = ttk.Combobox(static_image, values=METHODS, state="readonly", width=10)
+        self.method.current(0)
+        self.method.pack(side="left", padx=4)
+        ttk.Button(static_image, text="Recognize", command=self.recognize).pack(side="left")
+
+        live = ttk.LabelFrame(bar, text="Real-time YOLO", padding=4)
+        live.pack(side="left")
+        ttk.Button(live, text="Live camera", command=self.live).pack(side="left")
+        ttk.Button(live, text="Open video", command=self.open_video).pack(side="left", padx=4)
+        self.save_results = tk.BooleanVar(value=False)
+        ttk.Checkbutton(live, text="Save results", variable=self.save_results).pack(side="left")
+
+        self.status = ttk.Label(self, padding=(8, 0), font=("TkDefaultFont", 11, "bold"),
+                                wraplength=COLUMNS * PANEL_PX)
         self.status.pack(fill="x")
         self.panels = ttk.Frame(self, padding=8)
         self.panels.pack()
@@ -188,19 +201,27 @@ class App(tk.Tk):
         self.show_panels(views)
         self.status.configure(text=summary(analysis))
 
-    def live(self):
-        """Open the camera with the selected problem's YOLO model (blocks until Q/Esc)."""
+    def open_video(self):
+        path = filedialog.askopenfilename(
+            title="Open video for YOLO",
+            filetypes=[("Videos", "*.mp4 *.avi *.mov *.mkv *.webm *.m4v"), ("All files", "*.*")],
+        )
+        if path:
+            self.live(Path(path))
+
+    def live(self, source: int | Path = 0):
         task = TASKS[self.task.get()]
-        self.status.configure(text="Loading YOLO and opening the camera...")
+        output = results_path(task, source) if self.save_results.get() else None
+        self.status.configure(text="Loading YOLO... Press Q or Esc in the preview to return.")
         self.update_idletasks()
         try:
             recognizer = load_yolo(task)
-            self.status.configure(text="Live camera: press Q or Esc in the video window to return")
-            self.update_idletasks()
-            run_source(recognizer, 0)
+            run_source(recognizer, source, output=output)
         except Exception as error:  # No camera, missing weights, ...
+            self.status.configure(text="")
             messagebox.showerror("Error", f"{type(error).__name__}: {error}")
-        self.status.configure(text="")
+        else:
+            self.status.configure(text=f"Results saved in {output}" if output else "")
 
 
 def main():

@@ -1,8 +1,8 @@
 # IF4073 Assignment 4: Gesture and playing-card recognition
 
-This Python desktop application recognizes a rock-paper-scissors gesture or
-one of 52 playing cards in a single image. The same interface lets you compare
-classical image processing with fine-tuned YOLO11n models.
+This desktop application recognizes rock-paper-scissors gestures and 52 playing
+cards. Compare classical methods with fine-tuned YOLO11n models on static images,
+or use YOLO with a webcam or video file.
 
 **Contributors**
 Benedict Darrel Setiawan (13524057) and Steven Tan (13524060)
@@ -22,12 +22,83 @@ uv sync --locked
 uv run --locked python -m gui.app
 ```
 
+Select **Rock-paper-scissors** or **Playing cards** under **Task** for either mode.
+
+### Static image
+
 1. Click **Open image** and choose a clear hand gesture or a fully visible, face-up card.
-2. Select **Rock-paper-scissors** or **Playing cards**, then **Classical** or **YOLO**.
+2. Select **Classical** or **YOLO**.
 3. Click **Recognize** to see the prediction, processing time and image views.
    Switch methods and click **Recognize** again to compare the same image.
 
 The GUI shows **No recognition** when the method returns no prediction.
+
+## Real-time YOLO
+
+Under **Real-time YOLO**, optionally check **Save results**, then choose
+**Live camera** for camera 0 or **Open video** to select a file. The method
+selector applies only to static images.
+
+In the preview, press **S** to save an extra frame pair when saving is enabled.
+Press **Q** or **Esc**, close the preview or let the video finish to return to
+the GUI. The status line shows the saved folder.
+
+### Command line
+
+Run from the repository root and replace the placeholders with video paths.
+
+```powershell
+uv run --locked python -m recognition.realtime rps --video "<RPS_VIDEO_PATH>" --no-display --save-results
+uv run --locked python -m recognition.realtime cards --video "<CARD_VIDEO_PATH>" --no-display --save-results
+uv run --locked python -m recognition.realtime rps --camera 0 --save-results
+uv run --locked python -m recognition.realtime cards --camera 0 --save-results
+```
+
+Remove `--no-display` for playback and manual capture. Use `--frames N` to
+limit a run (required for a headless camera).
+
+### Saved results and timing
+
+**Save results** and `--save-results`
+create a fresh `runs/realtime/<task>/<camera-or-video>-<timestamp>/` folder.
+Alternatively, `--output <new-directory>` enables saving at an explicit path.
+Existing folders are refused. With saving disabled, the preview writes no files.
+
+| Artifact | Use |
+|---|---|
+| `run_config.json` | Source, dimensions, reported FPS, model, effective thresholds, device, sampling and versions |
+| `summary.json` | Frame counts, detection coverage, latency, elapsed seconds, processing FPS, completion status and export errors |
+| `frames.jsonl` | Zero-based frame index, inference ms and all predictions with confidence and pixel boxes (x1,y1,x2,y2). Source time in ms is null for cameras or missing/non-increasing video timestamps. |
+| `000000_original.png`, `000000_annotated.png` | Matching report images without preview timing text. Saving includes empty detections. |
+
+Sampling starts at frame zero and saves about one pair per source second
+(every 30 frames if FPS is unavailable). Override with `--every N`.
+Check the summary status before use.
+`completed` means file end, `stopped` means user exit, `frame_limit` means the
+requested limit and `error` indicates an interrupted run.
+
+For prerecorded video only, append `--export-video` to also save a silent
+`annotated.mp4`. This saves the other results and requires an available
+OpenCV mp4v encoder, even dimensions and known FPS. Output uses the original
+size and constant nominal FPS. Variable frame timing and audio are lost.
+Check stderr and `export_error` if encoding or reopening fails. Use the logs
+and PNG pairs independently. Keep generated runs local.
+
+Webcam and video recognition use a confidence threshold of 0.50 for both tasks.
+The [official image settings](configs/thresholds.json) use 0.60 for gestures
+and 0.05 for cards. All use IoU 0.70. CLI overrides `--conf` and `--iou`
+apply only to the current run.
+
+Inference latency measures the recognizer call including pre/postprocessing.
+Mean, median and maximum exclude loading and one warm-up. Processing FPS is
+frames divided by elapsed seconds including subsequent reads, drawing,
+logging, enabled preview, snapshots and export finalization. Playback runs
+as fast as processing allows. Source FPS describes the input. Coverage is
+the fraction of frames with at least one box. Neither coverage nor confidence
+measures accuracy. Inspect paired frames for misses and wrong labels.
+
+Part F requires live camera demonstrations for both tasks. The results below
+cover only the official static-image datasets.
 
 ## Recognition methods
 
@@ -36,9 +107,8 @@ The GUI shows **No recognition** when the method returns no prediction.
 | Gestures | Combines multiscale HOG features using VLAD and classifies them with ridge regression. Shows grayscale and HOG views. | Detects the hand and labels it paper, rock or scissors. |
 | Playing cards | Finds and rectifies the card, then matches its HOG features to the nearest class prototype. Shows the mask, outline and rectified card. | Detects the whole card and predicts a single rank and suit label, such as `8H`. |
 
-YOLO draws the detected boxes, labels and confidence scores. The highest
-confidence determines the image prediction. The [selected thresholds](configs/thresholds.json)
-use confidence 0.60 for gestures and 0.05 for cards, with IoU 0.70 for both.
+YOLO draws boxes, labels and confidence scores for all detections. The
+highest-confidence detection determines the static-image prediction.
 
 ## Official test results
 
@@ -88,7 +158,8 @@ uv run --locked python -m recognition.figures --samples
 
 ### Evaluation
 
-Use the shipped models for the published comparison. Validation is the default.
+Use the shipped models for the published comparison. Validation is the default
+and writes to `runs/evaluation/valid/<task>/<method>/` unless you specify `--output`.
 For example, run `uv run --locked python -m recognition.evaluate rps classical --output runs/check-rps`
 with a fresh output directory.
 
@@ -133,8 +204,10 @@ uv run --locked python -m recognition.yolo.train cards
 uv run --locked python -m recognition.yolo.select_thresholds
 ```
 
-The gesture run recorded 60 epochs. The card configuration allows 80 epochs,
-but the supplied card log contains 10. Use the included checkpoints to
+The training commands read `configs/<task>.yaml`. The files in
+`models/<task>/args.yaml` record historical settings. The gesture run recorded
+60 epochs. The card configuration allows 80 epochs, but the supplied card
+log contains 10. Use the included checkpoints to
 reproduce inference with the exact submitted weights.
 
 ## Project layout
@@ -145,5 +218,5 @@ reproduce inference with the exact submitted weights.
 | [src/recognition/](src/recognition/) | Classical and YOLO methods, training, evaluation and figures |
 | [models/](models/) | Per-task `classical.npz`, `best.pt` and YOLO training records |
 | [configs/](configs/) | YOLO training settings and inference thresholds |
-| [results/](results/) | Official metrics, predictions, matrices and training curves |
+| [results/](results/) | Official metrics, predictions, confusion matrices and training curves |
 | [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock) | Python requirements and locked dependency versions |

@@ -21,6 +21,3 @@ dev = ["pytest"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/recognition", "src/gui"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]

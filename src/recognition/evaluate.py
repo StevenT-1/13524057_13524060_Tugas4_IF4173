@@ -16,7 +16,7 @@ from ultralytics.utils.torch_utils import get_cpu_info
 
 from recognition import PROJECT_ROOT, results_dir
 from recognition.classical import cards, rps
-from recognition.dataset import LABELS, additional_samples, official_samples, read_image
+from recognition.dataset import LABELS, official_samples, read_image
 from recognition.metrics import classification
 from recognition.yolo.evaluate_det import evaluate_detection
 from recognition.yolo.recognizer import YoloRecognizer
@@ -82,21 +82,7 @@ def summarize(predictions, labels):
     }
 
 
-def evaluate(task, method, split, output, additional=None, *, replace=False):
-    if split != "test" and output.resolve().is_relative_to((PROJECT_ROOT / "results").resolve()):
-        raise ValueError("Keep validation and additional results outside results/")
-    if replace and (split != "test" or output != results_dir(task, method)):
-        raise ValueError("Replacement is limited to canonical test results")
-    if output.exists() and not replace:
-        raise FileExistsError(f"{output} already exists. Choose a fresh --output")
-
-    if split == "additional":
-        directory, rows = additional, additional_samples(task, additional)
-    else:
-        directory, rows = official_samples(task, split)
-
-    recognizer = load_model(task, method)
-    predictions = predict_split(recognizer, directory, rows)
+def classification_summary(task, method, split, directory, recognizer, predictions):
     _, scores = summarize(predictions, LABELS[task])
     summary = {
         "task": task, "method": method, "split": split, "labels": LABELS[task],
@@ -117,28 +103,47 @@ def evaluate(task, method, split, output, additional=None, *, replace=False):
         },
         **scores,
     }
-    detection = None
     if method == "yolo":
         summary["settings"] = {
             "conf": recognizer.conf,
             "iou": recognizer.iou,
             "max_det": recognizer.max_det,
         }
-        if split != "additional":
-            detection = evaluate_detection(recognizer.model, task, split)
+    return summary
+
+
+def evaluate(task, method, split, output, *, replace=False):
+    if split not in ("valid", "test"):
+        raise ValueError("Expected the official valid or test split")
+    if split == "valid" and output.resolve().is_relative_to((PROJECT_ROOT / "results").resolve()):
+        raise ValueError("Keep validation results outside results/")
+    if replace and (split != "test" or output != results_dir(task, method)):
+        raise ValueError("Replacement is limited to canonical test results")
+    if output.exists() and not replace:
+        raise FileExistsError(f"{output} already exists. Choose a fresh --output")
+
+    directory, rows = official_samples(task, split)
+    model = load_model(task, method)
+    predictions = predict_split(model, directory, rows)
+    summary = classification_summary(task, method, split, directory, model, predictions)
+    detection = evaluate_detection(model.model, task, split) if method == "yolo" else None
 
     # Finish both evaluations before touching an existing official run.
     output.mkdir(parents=True, exist_ok=replace)
+    save_classification(output, predictions, summary)
+    if detection is not None:
+        save_json(output / "detection.json", detection)
+
+
+def save_classification(output, predictions, summary):
     with (output / "predictions.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=predictions[0].keys())
         writer.writeheader()
         writer.writerows(predictions)
     save_json(output / "classification.json", summary)
-    if detection is not None:
-        save_json(output / "detection.json", detection)
     print(
-        f"{output}  {scores['correct']}/{len(rows)}  macro F1 {scores['macro_f1']:.4f}"
-        f"  mean {scores['mean_ms']:.2f} ms"
+        f"{output}  {summary['correct']}/{summary['images']}  macro F1 {summary['macro_f1']:.4f}"
+        f"  mean {summary['mean_ms']:.2f} ms"
     )
 
 
@@ -152,24 +157,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", choices=LABELS)
     parser.add_argument("method", choices=["classical", "yolo"])
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument("--split", choices=["valid", "test"], default="valid")
-    source.add_argument(
-        "--additional", type=Path, help="folder with one subfolder per class"
-    )
+    parser.add_argument("--split", choices=["valid", "test"], default="valid")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--replace", action="store_true", help="replace canonical test numbers")
     args = parser.parse_args(argv)
-    split = "additional" if args.additional else args.split
     output = args.output
     if output is None:
-        if split == "test":
+        if args.split == "test":
             output = results_dir(args.task, args.method)
         else:
-            output = Path("development/evidence") / split / args.task / args.method
+            output = Path("runs/evaluation/valid") / args.task / args.method
     cv.setNumThreads(1)
     try:
-        evaluate(args.task, args.method, split, output, args.additional, replace=args.replace)
+        evaluate(args.task, args.method, args.split, output, replace=args.replace)
     except (OSError, ValueError, RuntimeError, ImportError) as error:
         parser.exit(1, f"{error}\n")
 

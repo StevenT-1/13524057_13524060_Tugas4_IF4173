@@ -1,7 +1,7 @@
 task: detect
 mode: train
 model: yolo11n.pt
-data: C:\Users\Benedict Darrel\13524057_13524060_Tugas4_IF4173\runs\cards_data.yaml
+data: runs/cards_data.yaml
 epochs: 80
 time: null
 patience: 15
@@ -12,7 +12,7 @@ save_period: -1
 cache: false
 device: ""
 workers: 8
-project: C:\Users\Benedict Darrel\13524057_13524060_Tugas4_IF4173\runs
+project: runs
 name: cards
 exist_ok: true
 pretrained: true
@@ -113,4 +113,4 @@ auto_augment: randaugment
 erasing: 0.4
 cfg: null
 tracker: ultralytics-tracker.yaml
-save_dir: C:\Users\Benedict Darrel\13524057_13524060_Tugas4_IF4173\runs\cards
+save_dir: runs/cards
